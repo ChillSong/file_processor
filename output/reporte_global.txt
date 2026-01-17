@@ -1,0 +1,79 @@
+================================================================================
+                        FILE PROCESSING GLOBAL REPORT
+================================================================================
+
+Generation Date: 2026-01-17 07:55:15Z
+Processed Paths: data
+Execution Mode: sequential
+Settings: Timeout 5000ms | Max Retries: 2
+
+--------------------------------------------------------------------------------
+EXECUTIVE SUMMARY
+--------------------------------------------------------------------------------
+Total Files Processed: 9
+  - CSV Files: 2
+  - JSON Files: 2
+  - LOG Files: 2
+
+Total Elapsed Time: 0.059 seconds
+Files with Errors: 3
+Success Rate: 66.7%
+
+--------------------------------------------------------------------------------
+CSV FILE METRICS
+--------------------------------------------------------------------------------
+[File: ventas_febrero.csv]
+  * Total Sales: $26721.37
+  * Unique Products: 16
+  * Top Product: Cable Ethernet Cat6 (30 units)
+  * Average Discount: 13.5%
+  * Period: 2024-02-01 to 2024-02-28
+
+[File: ventas_enero.csv]
+  * Total Sales: $24399.93
+  * Unique Products: 15
+  * Top Product: Cable HDMI (40 units)
+  * Average Discount: 12.0%
+  * Period: 2024-01-02 to 2024-01-30
+
+
+--------------------------------------------------------------------------------
+JSON FILE METRICS
+--------------------------------------------------------------------------------
+[File: usuarios.json]
+  * Total Users: 10
+  * Active Users: 7 (70.0%)
+  * Avg. Session Duration: 26 minutes
+  * Top Action: login
+
+[File: sesiones.json]
+  * Total Users: 8
+  * Active Users: 7 (87.5%)
+  * Avg. Session Duration: 30 minutes
+  * Top Action: login
+
+
+--------------------------------------------------------------------------------
+LOG FILE METRICS
+--------------------------------------------------------------------------------
+[File: aplicacion.log]
+  * Valid Entries: 71
+  * Invalid Entries: 0
+  * Most problematic Component: Auth
+
+[File: sistema.log]
+  * Valid Entries: 72
+  * Invalid Entries: 0
+  * Most problematic Component: Sistema
+
+
+--------------------------------------------------------------------------------
+ERRORS AND WARNINGS
+--------------------------------------------------------------------------------
+✗ [csv] ventas_corrupto.csv: "Archivo con 8 líneas corruptas"
+✗ [json] usuarios_malformado.json: %{position: 145, timestamp: ~U[2026-01-17 07:55:15.077400Z], type: :invalid_json, token: nil}
+✗ [log] sistema_corrupto.log: "Archivo con 1 entradas inválidas"
+
+================================================================================
+                              END OF REPORT
+================================================================================

@@ -1,0 +1,8 @@
+Line 3: Invalid price
+Line 4: Invalid quantity
+Line 5: Invalid quantity
+Line 6: Incorrect number of fields
+Line 7: Invalid price
+Line 8: Discount out of range
+Line 9: Incorrect number of fields
+Line 12: Invalid date format

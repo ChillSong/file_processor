@@ -1,0 +1,6 @@
+ERROR DE PROCESAMIENTO JSON
+Archivo: usuarios_malformado.json
+POSITION: 145
+TIMESTAMP: 2026-01-17 07:55:15.077400Z
+TYPE: invalid_json
+TOKEN: 

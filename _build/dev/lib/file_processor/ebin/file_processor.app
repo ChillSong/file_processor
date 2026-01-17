@@ -1,0 +1,1 @@
+{application,file_processor,[{modules,['Elixir.FileProcessor','Elixir.FileProcessor.CLI','Elixir.FileProcessor.CSVFormat','Elixir.FileProcessor.CSVParser','Elixir.FileProcessor.JSONParser','Elixir.FileProcessor.LOGParser']},{optional_applications,[]},{applications,[kernel,stdlib,elixir,logger,jason,nimble_csv]},{description,"file_processor"},{registered,[]},{vsn,"0.1.0"}]}.
