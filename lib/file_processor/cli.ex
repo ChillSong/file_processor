@@ -34,7 +34,7 @@ defmodule FileProcessor.CLI do
 
   # Case 3: User only provides paths (missing mode and timeout)
   defp parse_args(paths) do
-    {:parallel, 5000, paths}
+    {:sequential, 5000, paths}
   end
 
   defp display_help do

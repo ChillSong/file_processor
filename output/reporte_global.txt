@@ -2,7 +2,7 @@
                         FILE PROCESSING GLOBAL REPORT
 ================================================================================
 
-Generation Date: 2026-01-17 07:55:15Z
+Generation Date: 2026-01-17 23:41:42Z
 Processed Paths: data
 Execution Mode: sequential
 Settings: Timeout 5000ms | Max Retries: 2
@@ -15,7 +15,7 @@ Total Files Processed: 9
   - JSON Files: 2
   - LOG Files: 2
 
-Total Elapsed Time: 0.059 seconds
+Total Elapsed Time: 0.0824 seconds
 Files with Errors: 3
 Success Rate: 66.7%
 
@@ -71,8 +71,8 @@ LOG FILE METRICS
 ERRORS AND WARNINGS
 --------------------------------------------------------------------------------
 ✗ [csv] ventas_corrupto.csv: "Archivo con 8 líneas corruptas"
-✗ [json] usuarios_malformado.json: %{position: 145, timestamp: ~U[2026-01-17 07:55:15.077400Z], type: :invalid_json, token: nil}
-✗ [log] sistema_corrupto.log: "Archivo con 1 entradas inválidas"
+✗ [json] usuarios_malformado.json: %{position: 145, timestamp: ~U[2026-01-17 23:41:42.668012Z], type: :invalid_json, token: nil}
+✗ [log] sistema_corrupto.log: "File with 1 invalid entries"
 
 ================================================================================
                               END OF REPORT
