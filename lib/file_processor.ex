@@ -28,7 +28,7 @@ defmodule FileProcessor do
 
     # 2. Progress Feedback
     total_files = length(work_units)
-    IO.puts("\nProcessing progress (#{total_files} files):")
+    IO.puts("\nProgreso de procesamiento (#{total_files} archivos):")
     render_progress(0, total_files)
 
     # 3. Core Execution with timing
@@ -46,7 +46,7 @@ defmodule FileProcessor do
     analysis = analyze_results(results)
     generate_report(analysis, elapsed_time, mode, paths, timeout)
 
-    Logger.info(">>> Report successfully generated at #{@output_dir}/reporte_global.txt")
+    Logger.info(">>> Reporte generado exitosamente en #{@output_dir}/reporte_global.txt")
   end
 
   # ==================================================
@@ -116,7 +116,6 @@ defmodule FileProcessor do
   # EXECUTION LOGIC (TIMEOUT & RETRY INTEGRATION)
   # ==================================================
   defp execute_generators_sequentially(grouped, timeout, total) do
-    # Flatten units to track individual progress
     all_units = (Map.get(grouped, :csv, []) ++ Map.get(grouped, :json, []) ++ Map.get(grouped, :log, []))
 
     {results, _} = Enum.reduce(all_units, {[], 0}, fn unit, {acc, count} ->
@@ -131,7 +130,6 @@ defmodule FileProcessor do
   defp execute_generators_in_parallel(grouped, timeout, total) do
     all_units = (Map.get(grouped, :csv, []) ++ Map.get(grouped, :json, []) ++ Map.get(grouped, :log, []))
 
-    # Spawn a task for every single file to ensure granular progress and timeout
     tasks = Enum.map(all_units, fn unit ->
       Task.async(fn -> process_with_retry(unit, timeout) end)
     end)
@@ -167,7 +165,6 @@ defmodule FileProcessor do
     end
   end
 
-  # Mapping to specific parsers
   defp dispatch_to_parser(%{path: path, type: :csv}), do: process_csv(path)
   defp dispatch_to_parser(%{path: path, type: :json}), do: process_json(path)
   defp dispatch_to_parser(%{path: path, type: :log}), do: process_log(path)
@@ -200,48 +197,48 @@ defmodule FileProcessor do
 
     report = """
 ================================================================================
-                        FILE PROCESSING GLOBAL REPORT
+                        REPORTE GLOBAL DE PROCESAMIENTO
 ================================================================================
 
-Generation Date: #{timestamp}
-Processed Paths: #{Enum.join(paths, ", ")}
-Execution Mode: #{mode}
-Settings: Timeout #{timeout}ms | Max Retries: #{@max_retries}
+Fecha de Generación: #{timestamp}
+Rutas Procesadas: #{Enum.join(paths, ", ")}
+Modo de Ejecución: #{mode}
+Configuración: Tiempo límite #{timeout}ms | Reintentos Máx: #{@max_retries}
 
 --------------------------------------------------------------------------------
-EXECUTIVE SUMMARY
+RESUMEN EJECUTIVO
 --------------------------------------------------------------------------------
-Total Files Processed: #{stats.total}
-  - CSV Files: #{stats.csv}
-  - JSON Files: #{stats.json}
-  - LOG Files: #{stats.log}
+Total de Archivos Procesados: #{stats.total}
+  - Archivos CSV: #{stats.csv}
+  - Archivos JSON: #{stats.json}
+  - Archivos LOG: #{stats.log}
 
-Total Elapsed Time: #{elapsed_time} seconds
-Files with Errors: #{stats.errors}
-Success Rate: #{stats.success_rate}%
+Tiempo Total Transcurrido: #{elapsed_time} segundos
+Archivos con Errores: #{stats.errors}
+Tasa de Éxito: #{stats.success_rate}%
 
 --------------------------------------------------------------------------------
-CSV FILE METRICS
+MÉTRICAS DE ARCHIVOS CSV
 --------------------------------------------------------------------------------
 #{csv_section(analysis.csv)}
 
 --------------------------------------------------------------------------------
-JSON FILE METRICS
+MÉTRICAS DE ARCHIVOS JSON
 --------------------------------------------------------------------------------
 #{json_section(analysis.json)}
 
 --------------------------------------------------------------------------------
-LOG FILE METRICS
+MÉTRICAS DE ARCHIVOS LOG
 --------------------------------------------------------------------------------
 #{log_section(analysis.log)}
 
 --------------------------------------------------------------------------------
-ERRORS AND WARNINGS
+ERRORES Y ADVERTENCIAS
 --------------------------------------------------------------------------------
 #{error_section(analysis.errors)}
 
 ================================================================================
-                              END OF REPORT
+                              FIN DEL REPORTE
 ================================================================================
 """
     File.write!(Path.join(@output_dir, "reporte_global.txt"), report)
@@ -263,46 +260,62 @@ ERRORS AND WARNINGS
     }
   end
 
-  defp csv_section([]), do: "No CSV files were processed.\n"
+  defp csv_section([]), do: "No se procesaron archivos CSV.\n"
   defp csv_section(files) do
     Enum.map_join(files, "\n", fn {path, d} ->
       """
-[File: #{Path.basename(path)}]
-  * Total Sales: $#{d.total_ventas}
-  * Unique Products: #{d.productos_unicos}
-  * Top Product: #{elem(d.producto_mas_vendido, 0)} (#{elem(d.producto_mas_vendido, 1)} units)
-  * Average Discount: #{d.descuento_promedio}%
-  * Period: #{d.periodo_inicio} to #{d.periodo_fin}
+[Archivo: #{Path.basename(path)}]
+  * Total de Ventas: $#{d.total_ventas}
+  * Productos Únicos: #{d.productos_unicos}
+  * Producto más vendido: #{elem(d.producto_mas_vendido, 0)} (#{elem(d.producto_mas_vendido, 1)} unidades)
+  * Descuento Promedio: #{d.descuento_promedio}%
+  * Período: #{d.periodo_inicio} a #{d.periodo_fin}
 """
     end)
   end
 
-  defp json_section([]), do: "No JSON files were processed.\n"
+  defp json_section([]), do: "No se procesaron archivos JSON.\n"
   defp json_section(files) do
     Enum.map_join(files, "\n", fn {path, d} ->
+      acciones_formateadas =
+        d.top_acciones
+        |> Enum.with_index(1)
+        |> Enum.map_join("\n", fn {{accion, veces}, idx} ->
+          "    #{idx}. #{accion} (#{veces} veces)"
+        end)
+
       """
-[File: #{Path.basename(path)}]
-  * Total Users: #{d.total_usuarios}
-  * Active Users: #{d.usuarios_activos} (#{d.porcentaje_activos}%)
-  * Avg. Session Duration: #{div(d.duracion_promedio_segundos, 60)} minutes
-  * Top Action: #{elem(hd(d.top_acciones), 0)}
+[Archivo: #{Path.basename(path)}]
+  * Usuarios registrados: #{d.total_usuarios}
+  * Usuarios activos: #{d.usuarios_activos} (#{d.porcentaje_activos}%)
+  * Duración promedio de sesión: #{div(d.duracion_promedio_segundos, 60)} minutos
+  * Páginas visitadas totales: #{d.paginas_visitadas_totales}
+  * Top acciones:
+#{acciones_formateadas}
 """
     end)
   end
 
-  defp log_section([]), do: "No LOG files were processed.\n"
+  defp log_section([]), do: "No se procesaron archivos LOG.\n"
   defp log_section(files) do
     Enum.map_join(files, "\n", fn {path, d} ->
+      niveles_formateados =
+        Enum.map_join(d.levels, "\n", fn {nivel, conteo, porc} ->
+          "    - #{nivel}: #{conteo} (#{porc}%)"
+        end)
+
       """
-[File: #{Path.basename(path)}]
-  * Valid Entries: #{d.total_valid_entries}
-  * Invalid Entries: #{d.total_invalid_entries}
-  * Most problematic Component: #{elem(d.componente_mas_problematico, 0)}
+[Archivo: #{Path.basename(path)}]
+  * Total de entradas: #{d.total_valid_entries + d.total_invalid_entries}
+  * Distribución por nivel:
+#{niveles_formateados}
+  * Componente más problemático: #{elem(d.componente_mas_problematico, 0)} (#{elem(d.componente_mas_problematico, 1)} entradas)
+  * Patrón de error frecuente: "#{elem(d.patron_error_frecuente, 0)}" (#{elem(d.patron_error_frecuente, 1)} ocurrencias)
 """
     end)
   end
 
-  defp error_section([]), do: "No errors detected.\n"
+  defp error_section([]), do: "No se detectaron errores.\n"
   defp error_section(errors) do
     Enum.map_join(errors, "\n", fn {type, path, reason} ->
       "✗ [#{type}] #{Path.basename(path)}: #{inspect(reason)}"
