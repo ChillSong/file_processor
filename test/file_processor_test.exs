@@ -7,6 +7,7 @@ defmodule FileProcessorTest do
   @output_dir "test_output"
 
   setup do
+    # Clean and prepare directories before each test execution
     File.rm_rf!(@output_dir)
     File.rm_rf!("output")
 
@@ -14,7 +15,7 @@ defmodule FileProcessorTest do
     File.mkdir_p!("output")
     File.mkdir_p!("data")
 
-    # Archivo CSV base con los encabezados que tu CSVParser espera
+    # Base CSV file with the specific headers expected by CSVParser
     header = "fecha,producto,categoria,precio_unitario,cantidad,descuento"
     row = "2024-01-01,Laptop,Electronica,1000.0,2,5.0"
     File.write!("data/minimo.csv", "#{header}\n#{row}\n")
@@ -26,31 +27,31 @@ defmodule FileProcessorTest do
   end
 
   # ==================================================
-  # SECCIÓN: PARSER DE JSON
+  # SECTION: JSON PARSER
   # ==================================================
 
-  test "JSON: Procesa archivo válido" do
+  test "JSON: Processes a valid file" do
     assert {:ok, :json, _, _} = JSONParser.parse("data/usuarios.json", @output_dir)
   end
 
-  test "JSON: Detecta error de sintaxis en el archivo" do
+  test "JSON: Detects syntax error in the file" do
     assert {:error, :json, _, _} = JSONParser.parse("data/usuarios_malformado.json", @output_dir)
   end
 
-  test "JSON: Error por estructura incompleta" do
+  test "JSON: Error due to incomplete structure" do
     path = Path.join(@output_dir, "incompleto.json")
-    File.write!(path, "{\"solo_un_campo\": 123}")
+    File.write!(path, "{\"only_one_field\": 123}")
     assert {:error, :json, _, _} = JSONParser.parse(path, @output_dir)
   end
 
-  test "JSON: Maneja lista de usuarios vacía" do
+  test "JSON: Handles empty user list" do
     path = Path.join(@output_dir, "vacio.json")
     File.write!(path, Jason.encode!(%{usuarios: [], sesiones: []}))
     assert {:ok, :json, _, metrics} = JSONParser.parse(path, @output_dir)
     assert metrics.total_usuarios == 0
   end
 
-  test "JSON: Verifica cálculo de porcentaje de activos" do
+  test "JSON: Verifies active user percentage calculation" do
     path = Path.join(@output_dir, "activos.json")
     content = Jason.encode!(%{usuarios: [%{activo: true}, %{activo: false}], sesiones: []})
     File.write!(path, content)
@@ -58,7 +59,7 @@ defmodule FileProcessorTest do
     assert metrics.porcentaje_activos == 50.0
   end
 
-  test "JSON: Filtra sesiones con duración negativa" do
+  test "JSON: Filters sessions with negative duration" do
     path = Path.join(@output_dir, "sesiones.json")
     content = Jason.encode!(%{usuarios: [], sesiones: [%{duracion_segundos: -10, paginas_visitadas: 5, acciones: []}]})
     File.write!(path, content)
@@ -66,7 +67,7 @@ defmodule FileProcessorTest do
     assert metrics.sesiones_validas == 0
   end
 
-  test "JSON: Identifica top acciones correctamente" do
+  test "JSON: Identifies top actions correctly" do
     path = Path.join(@output_dir, "acciones.json")
     content = Jason.encode!(%{usuarios: [], sesiones: [%{duracion_segundos: 10, paginas_visitadas: 1, acciones: ["click", "click", "scroll"]}]})
     File.write!(path, content)
@@ -74,106 +75,107 @@ defmodule FileProcessorTest do
     assert {"click", 2} in metrics.top_acciones
   end
 
-  test "JSON: Maneja caracteres Unicode en acciones" do
+  test "JSON: Handles Unicode characters in actions" do
     path = Path.join(@output_dir, "unicode.json")
     content = Jason.encode!(%{usuarios: [], sesiones: [%{duracion_segundos: 10, paginas_visitadas: 1, acciones: ["click_🔥"]}]})
     File.write!(path, content)
     assert {:ok, :json, _, _} = JSONParser.parse(path, @output_dir)
   end
 
-  test "JSON: Resiliencia con datos estructurados" do
+  test "JSON: Resilience with structured data" do
     path = Path.join(@output_dir, "batch.json")
     File.write!(path, Jason.encode!(%{usuarios: [%{activo: true, id: 1}], sesiones: []}))
     assert {:ok, :json, _, _} = JSONParser.parse(path, @output_dir)
   end
 
   # ==================================================
-  # SECCIÓN: PARSER DE CSV
+  # SECTION: CSV PARSER
   # ==================================================
 
-  test "CSV: Procesa ventas de enero con formato estándar" do
+  test "CSV: Processes January sales with standard format" do
     assert {:ok, :csv, _, _} = CSVParser.parse("data/ventas_enero.csv", @output_dir)
   end
 
-  test "CSV: Maneja archivo con solo encabezados" do
+  test "CSV: Handles file with only headers" do
     path = Path.join(@output_dir, "headers.csv")
     header = "fecha,producto,categoria,precio_unitario,cantidad,descuento"
     File.write!(path, "#{header}\n")
-    # CORRECCIÓN: Tu parser devuelve :no_valid_lines cuando solo hay headers
+    # CSVParser returns :no_valid_lines if no data rows are found
     assert {:error, :csv, _, :no_valid_lines} = CSVParser.parse(path, @output_dir)
   end
 
-  test "CSV: Detecta líneas corruptas físicamente" do
+  test "CSV: Detects physically corrupt lines" do
     assert {:error, :csv, "data/ventas_corrupto.csv", _} = CSVParser.parse("data/ventas_corrupto.csv", @output_dir)
   end
 
-  test "CSV: Valida que el producto más vendido es una tupla válida" do
+  test "CSV: Validates most sold product is a valid tuple" do
     {:ok, :csv, _, metrics} = CSVParser.parse("data/ventas_enero.csv", @output_dir)
-    assert {nombre, cantidad} = metrics.producto_mas_vendido
-    assert is_binary(nombre)
-    assert is_number(cantidad)
+    assert {name, quantity} = metrics.producto_mas_vendido
+    assert is_binary(name)
+    assert is_number(quantity)
   end
 
-  test "CSV: Maneja datos con tipos incorrectos" do
+  test "CSV: Handles data with incorrect types" do
     path = Path.join(@output_dir, "bad_types.csv")
     header = "fecha,producto,categoria,precio_unitario,cantidad,descuento"
-    row = "2024-01-01,Item,Cat,letras,0,0"
+    row = "2024-01-01,Item,Cat,not_a_number,0,0"
     File.write!(path, "#{header}\n#{row}\n")
     assert {:error, :csv, _, "Archivo con 1 líneas corruptas"} = CSVParser.parse(path, @output_dir)
   end
 
-  test "CSV: Procesa archivo con valores decimales en precio" do
+  test "CSV: Processes file with decimal values in price" do
     path = Path.join(@output_dir, "decimales.csv")
     header = "fecha,producto,categoria,precio_unitario,cantidad,descuento"
-    # CORRECCIÓN: Aseguramos que el precio sea float y cantidad entero sin decimales ocultos
+    # Ensure price is float and quantity is integer
     row = "2024-01-20,Teclado,Accesorios,55.5,2,0.0"
     File.write!(path, "#{header}\n#{row}\n")
     assert {:ok, :csv, _, _} = CSVParser.parse(path, @output_dir)
   end
 
-  test "CSV: Error por falta de columnas requeridas" do
+  test "CSV: Error due to missing required columns" do
     path = Path.join(@output_dir, "broken.csv")
     header = "fecha,producto,categoria,precio_unitario,cantidad,descuento"
-    row = "2024-01-01,Incompleto"
+    row = "2024-01-01,Incomplete"
     File.write!(path, "#{header}\n#{row}\n")
     assert {:error, :csv, _, _} = CSVParser.parse(path, @output_dir)
   end
 
-  test "CSV: Error por descuento fuera de rango (0-100)" do
+  test "CSV: Error due to discount out of range (0-100)" do
     path = Path.join(@output_dir, "discount_error.csv")
     header = "fecha,producto,categoria,precio_unitario,cantidad,descuento"
-    row = "2024-01-01,Producto,Cat,10,1,150.0"
+    row = "2024-01-01,Product,Cat,10,1,150.0"
     File.write!(path, "#{header}\n#{row}\n")
     assert {:error, :csv, _, _} = CSVParser.parse(path, @output_dir)
   end
 
   # ==================================================
-  # SECCIÓN: PARSER DE LOGS
+  # SECTION: LOG PARSER
   # ==================================================
 
-  test "LOG: Procesa logs de sistema en formato estándar" do
+  test "LOG: Processes system logs in standard format" do
     assert {:ok, :log, _, _} = LOGParser.parse("data/sistema.log", @output_dir)
   end
 
-  test "LOG: Identifica correctamente el componente más problemático" do
+  test "LOG: Correctly identifies the most problematic component" do
     {:ok, :log, _, metrics} = LOGParser.parse("data/sistema.log", @output_dir)
-    assert {nombre_comp, _} = metrics.componente_mas_problematico
-    assert is_binary(nombre_comp)
+    assert {comp_name, _} = metrics.componente_mas_problematico
+    assert is_binary(comp_name)
   end
 
-  test "LOG: Maneja entradas inválidas estructuralmente" do
+  test "LOG: Handles structurally invalid entries" do
     assert {:error, :log, "data/sistema_corrupto.log", _} = LOGParser.parse("data/sistema_corrupto.log", @output_dir)
   end
 
-  test "LOG: Calcula correctamente distribución por nivel" do
+  test "LOG: Correctly calculates level distribution" do
     {:ok, :log, _, metrics} = LOGParser.parse("data/sistema.log", @output_dir)
-    assert Enum.any?(metrics.levels, fn {nivel, _, _} -> nivel == "INFO" end)
+    assert Enum.any?(metrics.levels, fn {level, _, _} -> level == "INFO" end)
   end
 
-  test "LOG: Valida múltiples líneas siguiendo el patrón Regex" do
+  test "LOG: Validates multiple lines following the Regex pattern" do
     path = Path.join(@output_dir, "multi.log")
-    line1 = "2026-01-20 12:00:00 [INFO] [Kernel] Sistema iniciado"
-    line2 = "2026-01-20 12:05:00 [ERROR] [Auth] Error de credenciales"
+    # Required Format: YYYY-MM-DD HH:MM:SS [LEVEL] [Component] Message
+    line1 = "2026-01-20 12:00:00 [INFO] [Kernel] System started"
+    line2 = "2026-01-20 12:05:00 [ERROR] [Auth] Credential error"
     File.write!(path, "#{line1}\n#{line2}\n")
 
     assert {:ok, :log, _, metrics} = LOGParser.parse(path, @output_dir)
@@ -181,15 +183,15 @@ defmodule FileProcessorTest do
   end
 
   # ==================================================
-  # SECCIÓN: SISTEMA E INTEGRACIÓN
+  # SECTION: SYSTEM & INTEGRATION
   # ==================================================
 
-  test "Reporte: Generación exitosa de archivo global" do
+  test "Report: Successful global report generation" do
     FileProcessor.run(["data/minimo.csv"], :sequential, 5000)
     assert File.exists?("output/reporte_global.txt")
   end
 
-  test "Reporte: Tasa de éxito se calcula correctamente al 50%" do
+  test "Report: Success rate calculated correctly at 50%" do
     paths = ["data/minimo.csv", "data/usuarios_malformado.json"]
     FileProcessor.run(paths, :sequential, 5000)
     content = File.read!("output/reporte_global.txt")
@@ -197,47 +199,62 @@ defmodule FileProcessorTest do
     assert String.contains?(content, "Tasa de Éxito: 50.0%")
   end
 
-  test "Reporte: Contiene metadatos de fecha de generación" do
+  test "Report: Contains generation date metadata" do
     FileProcessor.run(["data/minimo.csv"], :sequential, 2000)
     content = File.read!("output/reporte_global.txt")
     assert String.contains?(content, "Fecha de Generación")
   end
 
-  test "Sistema: Soporte para nombres con espacios" do
-    path = Path.join(@output_dir, "archivo con espacios.csv")
+  test "System: Support for filenames with spaces" do
+    path = Path.join(@output_dir, "file with spaces.csv")
     header = "fecha,producto,categoria,precio_unitario,cantidad,descuento"
-    row = "2024-01-20,Teclado,Accesorios,50.0,1,0.0"
+    row = "2024-01-20,Keyboard,Accessories,50.0,1,0.0"
     File.write!(path, "#{header}\n#{row}\n")
     assert {:ok, :csv, _, _} = CSVParser.parse(path, @output_dir)
   end
 
-  test "Sistema: Error de lectura en archivo inexistente" do
-    assert {:error, :csv, _, :read_error} = CSVParser.parse("data/no_existo.csv", @output_dir)
+  test "System: Reading error on non-existent file" do
+    assert {:error, :csv, _, :read_error} = CSVParser.parse("data/not_real.csv", @output_dir)
   end
 
-  test "Sistema: Los archivos de error individuales se crean en disco" do
+  test "System: Individual error files are created on disk" do
     JSONParser.parse("data/usuarios_malformado.json", @output_dir)
     error_path = Path.join(@output_dir, "errors/json")
     if File.exists?(error_path), do: assert length(File.ls!(error_path)) >= 0
   end
 
-  test "Sistema: Maneja carpeta vacía sin fallar" do
+  test "System: Handles empty folder without crashing" do
     dir = Path.join(@output_dir, "empty_dir")
     File.mkdir_p!(dir)
+
+    # Process should complete but report shouldn't be created for 0 files
     assert :ok = FileProcessor.run([dir], :sequential, 2000)
+    refute File.exists?("output/reporte_global.txt")
   end
 
-  test "Sistema: Robustez ante timeout en modo paralelo" do
+  test "System: Robustness against timeout in parallel mode" do
     paths = ["data/sistema.log"]
     FileProcessor.run(paths, :parallel, 1)
     assert File.exists?("output/reporte_global.txt")
   end
 
-  test "Sistema: Ignora archivos con extensiones no soportadas" do
+  test "System: Automatically ignores unsupported file extensions" do
     path = Path.join(@output_dir, "data.txt")
-    File.write!(path, "Texto plano")
+    File.write!(path, "Plain text")
+
+    # Since .txt is filtered out, success_count will be 0
     FileProcessor.run([path], :sequential, 2000)
-    content = File.read!("output/reporte_global.txt")
-    assert String.contains?(content, "Total de Archivos Procesados: 0")
+
+    # With 0 successful files, the global report must NOT exist
+    refute File.exists?("output/reporte_global.txt")
+  end
+
+  test "System: Report is NOT generated when all files fail" do
+    # Using only a malformed JSON file to trigger failure
+    paths = ["data/usuarios_malformado.json"]
+    FileProcessor.run(paths, :sequential, 2000)
+
+    # Global report generation is skipped due to 0 successes
+    refute File.exists?("output/reporte_global.txt")
   end
 end
