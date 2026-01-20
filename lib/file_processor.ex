@@ -5,18 +5,13 @@ defmodule FileProcessor do
   @output_dir "output"
 
   # ==================================================
-  # DELIVERY 3 CONFIGURATION
-  # ==================================================
-  @max_retries 2  # Total attempts: 1 initial + 2 retries = 3
-
-  # ==================================================
   # PUBLIC API
   # ==================================================
   def run(paths, mode, timeout) do
     File.mkdir_p!(@output_dir)
-    Logger.info(">>> Starting Processing [Mode: #{mode}] [Timeout: #{timeout}ms]")
+    Logger.info(">>> Iniciando Procesamiento [Modo: #{mode}] [Timeout: #{timeout}ms]")
 
-    # 1. Discovery and Classification
+    # 1. Descubrimiento y Clasificación
     work_units =
       paths
       |> discover_files()
@@ -26,12 +21,12 @@ defmodule FileProcessor do
 
     grouped_by_type = group_by_type(work_units)
 
-    # 2. Progress Feedback
+    # 2. Feedback de Progreso
     total_files = length(work_units)
     IO.puts("\nProgreso de procesamiento (#{total_files} archivos):")
     render_progress(0, total_files)
 
-    # 3. Core Execution with timing
+    # 3. Ejecución Central
     {results, elapsed_time} =
       measure_time(fn ->
         case mode do
@@ -40,9 +35,9 @@ defmodule FileProcessor do
         end
       end)
 
-    IO.puts("") # New line after progress bar completion
+    IO.puts("\n") # Salto de línea final tras completar la barra
 
-    # 4. Result Analysis and Reporting
+    # 4. Análisis de Resultados y Reporte
     analysis = analyze_results(results)
     generate_report(analysis, elapsed_time, mode, paths, timeout)
 
@@ -50,13 +45,16 @@ defmodule FileProcessor do
   end
 
   # ==================================================
-  # PROGRESS BAR RENDERER
+  # PROGRESS BAR RENDERER (ACTUALIZACIÓN EN UNA LÍNEA)
   # ==================================================
   defp render_progress(current, total) do
     percent = if total > 0, do: div(current * 100, total), else: 100
     filled = div(percent, 5)
     empty = 20 - filled
     bar = String.duplicate("█", filled) <> String.duplicate("░", empty)
+
+    # \r mueve el cursor al inicio de la línea.
+    # IO.write no agrega salto de línea al final.
     IO.write("\r[#{bar}] #{percent}% (#{current}/#{total})")
   end
 
@@ -113,13 +111,13 @@ defmodule FileProcessor do
   defp group_by_type(units), do: Enum.group_by(units, & &1.type)
 
   # ==================================================
-  # EXECUTION LOGIC (TIMEOUT & RETRY INTEGRATION)
+  # EXECUTION LOGIC (SIN REINTENTOS)
   # ==================================================
-  defp execute_generators_sequentially(grouped, timeout, total) do
+  defp execute_generators_sequentially(grouped, _timeout, total) do
     all_units = (Map.get(grouped, :csv, []) ++ Map.get(grouped, :json, []) ++ Map.get(grouped, :log, []))
 
     {results, _} = Enum.reduce(all_units, {[], 0}, fn unit, {acc, count} ->
-      res = process_with_retry(unit, timeout)
+      res = dispatch_to_parser(unit) # Llamada directa al parser
       new_count = count + 1
       render_progress(new_count, total)
       {acc ++ [res], new_count}
@@ -131,15 +129,15 @@ defmodule FileProcessor do
     all_units = (Map.get(grouped, :csv, []) ++ Map.get(grouped, :json, []) ++ Map.get(grouped, :log, []))
 
     tasks = Enum.map(all_units, fn unit ->
-      Task.async(fn -> process_with_retry(unit, timeout) end)
+      Task.async(fn -> dispatch_to_parser(unit) end)
     end)
 
     {results, _} = Enum.reduce(tasks, {[], 0}, fn task, {acc, count} ->
       res = case Task.yield(task, timeout) || Task.shutdown(task) do
         {:ok, result} -> result
         nil ->
-          Logger.error("CRITICAL TIMEOUT: A process failed to respond within #{timeout}ms")
-          {:error, :timeout, "unknown", :timeout_reached}
+          Logger.error("CRITICAL TIMEOUT: Un proceso no respondió dentro de #{timeout}ms")
+          {:error, :timeout, "desconocido", :timeout_reached}
       end
       new_count = count + 1
       render_progress(new_count, total)
@@ -149,29 +147,11 @@ defmodule FileProcessor do
   end
 
   # ==================================================
-  # DISPATCH & RETRY SYSTEM
+  # DISPATCHER (SIN LÓGICA DE REINTENTO)
   # ==================================================
-  defp process_with_retry(unit, timeout, retries \\ 0) do
-    case dispatch_to_parser(unit) do
-      {:ok, type, path, data} -> {:ok, type, path, data}
-      {:error, type, path, reason} ->
-        if retries < @max_retries do
-          Logger.warning("RETRYING [#{retries + 1}/#{@max_retries}]: #{Path.basename(path)} - Reason: #{inspect(reason)}")
-          process_with_retry(unit, timeout, retries + 1)
-        else
-          Logger.error("FINAL FAILURE: #{Path.basename(path)} after multiple attempts.")
-          {:error, type, path, reason}
-        end
-    end
-  end
-
-  defp dispatch_to_parser(%{path: path, type: :csv}), do: process_csv(path)
-  defp dispatch_to_parser(%{path: path, type: :json}), do: process_json(path)
-  defp dispatch_to_parser(%{path: path, type: :log}), do: process_log(path)
-
-  defp process_csv(path), do: FileProcessor.CSVParser.parse(path, @output_dir)
-  defp process_json(path), do: FileProcessor.JSONParser.parse(path, @output_dir)
-  defp process_log(path), do: FileProcessor.LOGParser.parse(path, @output_dir)
+  defp dispatch_to_parser(%{path: path, type: :csv}), do: FileProcessor.CSVParser.parse(path, @output_dir)
+  defp dispatch_to_parser(%{path: path, type: :json}), do: FileProcessor.JSONParser.parse(path, @output_dir)
+  defp dispatch_to_parser(%{path: path, type: :log}), do: FileProcessor.LOGParser.parse(path, @output_dir)
 
   # ==================================================
   # RESULT ANALYSIS
@@ -189,7 +169,7 @@ defmodule FileProcessor do
   end
 
   # ==================================================
-  # REPORT GENERATION
+  # REPORT GENERATION & HELPERS (Se mantienen iguales)
   # ==================================================
   defp generate_report(analysis, elapsed_time, mode, paths, timeout) do
     stats = global_stats(analysis)
@@ -203,7 +183,7 @@ defmodule FileProcessor do
 Fecha de Generación: #{timestamp}
 Rutas Procesadas: #{Enum.join(paths, ", ")}
 Modo de Ejecución: #{mode}
-Configuración: Tiempo límite #{timeout}ms | Reintentos Máx: #{@max_retries}
+Configuración: Tiempo límite #{timeout}ms
 
 --------------------------------------------------------------------------------
 RESUMEN EJECUTIVO
@@ -244,9 +224,6 @@ ERRORES Y ADVERTENCIAS
     File.write!(Path.join(@output_dir, "reporte_global.txt"), report)
   end
 
-  # ==================================================
-  # REPORT HELPERS
-  # ==================================================
   defp global_stats(a) do
     total = length(a.csv) + length(a.json) + length(a.log) + length(a.errors)
     success = total - length(a.errors)

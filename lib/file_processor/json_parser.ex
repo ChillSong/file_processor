@@ -1,4 +1,8 @@
 defmodule FileProcessor.JSONParser do
+  @moduledoc """
+  Módulo encargado de procesar archivos JSON de usuarios y sesiones.
+  """
+
   # ==================================================
   # ENTRY POINT
   # ==================================================
@@ -10,14 +14,12 @@ defmodule FileProcessor.JSONParser do
     else
       {:error, reason} ->
         write_error(path, output_dir, reason)
-
         {:error, :json, path, reason}
     end
   rescue
     _ ->
       reason = error_report(:read_error)
       write_error(path, output_dir, reason)
-
       {:error, :json, path, reason}
   end
 
@@ -28,7 +30,8 @@ defmodule FileProcessor.JSONParser do
     case Jason.decode(content) do
       {:ok, data} -> {:ok, data}
       {:error, %Jason.DecodeError{} = error} ->
-        {:error, error_report(:invalid_json, %{position: error.position, token: error.token})}
+        # Llamamos con dos argumentos
+        {:error, error_report(:invalid_json, %{position: error.position})}
     end
   end
 
@@ -90,23 +93,37 @@ defmodule FileProcessor.JSONParser do
   # ==================================================
   # ERROR REPORTING
   # ==================================================
-  defp error_report(type, extra \\ %{}) do
-    Map.merge(%{type: type, timestamp: DateTime.utc_now()}, extra)
+
+  # Definimos una sola función error_report/2 con un valor por defecto para el segundo argumento.
+  # Esto unifica todas las llamadas y elimina la advertencia.
+  defp error_report(type, extra \\ %{})
+
+  defp error_report(:invalid_json, %{position: pos}) do
+    "Error de sintaxis JSON cerca de la posición #{pos}"
   end
 
-  defp write_error(file_path, output_dir, error) do
+  defp error_report(:invalid_structure, _) do
+    "Estructura JSON inválida: faltan las llaves requeridas ('usuarios' o 'sesiones')"
+  end
+
+  defp error_report(:read_error, _) do
+    "No se pudo leer el archivo o el formato es incompatible"
+  end
+
+  defp error_report(type, _) do
+    "Error desconocido: #{type}"
+  end
+
+  defp write_error(file_path, output_dir, error_message) do
     path = error_path(file_path, output_dir)
     File.mkdir_p!(Path.dirname(path))
 
-    content =
-      error
-      |> Enum.map(fn {k, v} -> "#{String.upcase(to_string(k))}: #{v}" end)
-      |> Enum.join("\n")
-
     File.write!(path, """
     ERROR DE PROCESAMIENTO JSON
+    ===========================
+    Fecha: #{DateTime.utc_now()}
     Archivo: #{Path.basename(file_path)}
-    #{content}
+    Detalle: #{error_message}
     """)
   end
 
