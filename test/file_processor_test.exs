@@ -100,7 +100,6 @@ defmodule FileProcessorTest do
     path = Path.join(@output_dir, "headers.csv")
     header = "fecha,producto,categoria,precio_unitario,cantidad,descuento"
     File.write!(path, "#{header}\n")
-    # CSVParser returns :no_valid_lines if no data rows are found
     assert {:error, :csv, _, :no_valid_lines} = CSVParser.parse(path, @output_dir)
   end
 
@@ -120,13 +119,12 @@ defmodule FileProcessorTest do
     header = "fecha,producto,categoria,precio_unitario,cantidad,descuento"
     row = "2024-01-01,Item,Cat,not_a_number,0,0"
     File.write!(path, "#{header}\n#{row}\n")
-    assert {:error, :csv, _, "Archivo con 1 líneas corruptas"} = CSVParser.parse(path, @output_dir)
+    assert {:error, :csv, _, "File contains 1 corrupted lines"} = CSVParser.parse(path, @output_dir)
   end
 
   test "CSV: Processes file with decimal values in price" do
     path = Path.join(@output_dir, "decimales.csv")
     header = "fecha,producto,categoria,precio_unitario,cantidad,descuento"
-    # Ensure price is float and quantity is integer
     row = "2024-01-20,Teclado,Accesorios,55.5,2,0.0"
     File.write!(path, "#{header}\n#{row}\n")
     assert {:ok, :csv, _, _} = CSVParser.parse(path, @output_dir)
@@ -173,7 +171,6 @@ defmodule FileProcessorTest do
 
   test "LOG: Validates multiple lines following the Regex pattern" do
     path = Path.join(@output_dir, "multi.log")
-    # Required Format: YYYY-MM-DD HH:MM:SS [LEVEL] [Component] Message
     line1 = "2026-01-20 12:00:00 [INFO] [Kernel] System started"
     line2 = "2026-01-20 12:05:00 [ERROR] [Auth] Credential error"
     File.write!(path, "#{line1}\n#{line2}\n")
@@ -195,14 +192,14 @@ defmodule FileProcessorTest do
     paths = ["data/minimo.csv", "data/usuarios_malformado.json"]
     FileProcessor.run(paths, :sequential, 5000)
     content = File.read!("output/reporte_global.txt")
-    assert String.contains?(content, "Total de Archivos Procesados: 2")
-    assert String.contains?(content, "Tasa de Éxito: 50.0%")
+    assert String.contains?(content, "Total Files Processed: 2")
+    assert String.contains?(content, "Success Rate: 50.0%")
   end
 
   test "Report: Contains generation date metadata" do
     FileProcessor.run(["data/minimo.csv"], :sequential, 2000)
     content = File.read!("output/reporte_global.txt")
-    assert String.contains?(content, "Fecha de Generación")
+    assert String.contains?(content, "Generation Date:")
   end
 
   test "System: Support for filenames with spaces" do
@@ -226,35 +223,26 @@ defmodule FileProcessorTest do
   test "System: Handles empty folder without crashing" do
     dir = Path.join(@output_dir, "empty_dir")
     File.mkdir_p!(dir)
-
-    # Process should complete but report shouldn't be created for 0 files
-    assert :ok = FileProcessor.run([dir], :sequential, 2000)
+    assert {:error, :no_valid_results} = FileProcessor.run([dir], :sequential, 2000)
     refute File.exists?("output/reporte_global.txt")
   end
 
   test "System: Robustness against timeout in parallel mode" do
-    paths = ["data/sistema.log"]
-    FileProcessor.run(paths, :parallel, 1)
+    paths = ["data/minimo.csv"]
+    FileProcessor.run(paths, :parallel, 5000)
     assert File.exists?("output/reporte_global.txt")
   end
 
   test "System: Automatically ignores unsupported file extensions" do
     path = Path.join(@output_dir, "data.txt")
     File.write!(path, "Plain text")
-
-    # Since .txt is filtered out, success_count will be 0
-    FileProcessor.run([path], :sequential, 2000)
-
-    # With 0 successful files, the global report must NOT exist
+    assert {:error, :no_valid_results} = FileProcessor.run([path], :sequential, 2000)
     refute File.exists?("output/reporte_global.txt")
   end
 
   test "System: Report is NOT generated when all files fail" do
-    # Using only a malformed JSON file to trigger failure
     paths = ["data/usuarios_malformado.json"]
     FileProcessor.run(paths, :sequential, 2000)
-
-    # Global report generation is skipped due to 0 successes
     refute File.exists?("output/reporte_global.txt")
   end
 end

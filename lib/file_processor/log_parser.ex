@@ -1,6 +1,9 @@
 defmodule FileProcessor.LOGParser do
   @log_regex ~r/^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2}) \[(DEBUG|INFO|WARN|ERROR|FATAL)\] \[(.+?)\] (.+)$/
 
+  # Added for clarity in error reporting
+  @expected_format "YYYY-MM-DD HH:MM:SS [LEVEL] [COMPONENT] MESSAGE"
+
   # ==================================================
   # ENTRY POINT
   # ==================================================
@@ -60,7 +63,8 @@ defmodule FileProcessor.LOGParser do
         {:ok, %{level: level, component: component, message: message}}
 
       _ ->
-        {:error, "Invalid log format"}
+        # ENHANCED: Added the expected structure to the error message
+        {:error, "Invalid log format. Expected: [#{@expected_format}]"}
     end
   end
 
@@ -140,13 +144,18 @@ defmodule FileProcessor.LOGParser do
     path = error_path(file_path, output_dir)
     File.mkdir_p!(Path.dirname(path))
 
+    # ENHANCED: Added a header to the error file for better context
+    header = "ERROR REPORT - #{Path.basename(file_path)}\n" <>
+             "Expected structure: [#{@expected_format}]\n" <>
+             String.duplicate("-", 40) <> "\n"
+
     content =
       errors
       |> Enum.reverse()
       |> Enum.map(fn {line, msg} -> "Line #{line}: #{msg}" end)
       |> Enum.join("\n")
 
-    File.write!(path, content)
+    File.write!(path, header <> content)
   end
 
   defp error_path(file_path, output_dir) do

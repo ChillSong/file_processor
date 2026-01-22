@@ -1,4 +1,9 @@
 defmodule FileProcessor do
+  @moduledoc """
+  Main orchestrator for the FileProcessor system.
+  Handles file discovery, parallel/sequential execution, and global reporting.
+  Modified to return results for benchmarking purposes.
+  """
   require Logger
 
   @supported_extensions [".csv", ".json", ".log"]
@@ -9,7 +14,7 @@ defmodule FileProcessor do
   # ==================================================
   def run(paths, mode, timeout) do
     File.mkdir_p!(@output_dir)
-    Logger.info(">>> Iniciando Procesamiento [Modo: #{mode}] [Timeout: #{timeout}ms]")
+    Logger.info(">>> Starting Process [Mode: #{mode}] [Timeout: #{timeout}ms]")
 
     # 1. Discovery and Classification
     work_units =
@@ -23,7 +28,7 @@ defmodule FileProcessor do
 
     # 2. Progress Feedback
     total_files = length(work_units)
-    IO.puts("\nProgreso de procesamiento (#{total_files} archivos):")
+    IO.puts("\nProcessing Progress (#{total_files} files):")
     render_progress(0, total_files)
 
     # 3. Core Execution
@@ -37,18 +42,19 @@ defmodule FileProcessor do
 
     IO.puts("\n")
 
-    # 4. Conditional Result Analysis and Reporting
-    # We count how many files were successfully processed
+    # 4. Result Analysis and Reporting
     success_count = Enum.count(results, fn {status, _, _, _} -> status == :ok end)
 
     if success_count > 0 do
-      # Only generate the global report if at least one file was successful
       analysis = analyze_results(results)
       generate_report(analysis, elapsed_time, mode, paths, timeout)
-      Logger.info(">>> Reporte generado exitosamente en #{@output_dir}/reporte_global.txt")
+      Logger.info(">>> Report successfully generated at #{@output_dir}/reporte_global.txt")
+
+      # RETURN: Returning analysis and time so the benchmark can use them
+      {:ok, analysis, elapsed_time}
     else
-      # If everything failed, we skip the global report generation
-      Logger.warning(">>> No se generó reporte global: Todos los archivos procesados fallaron o no había archivos válidos.")
+      Logger.warning(">>> No global report generated: No valid files found.")
+      {:error, :no_valid_results}
     end
   end
 
@@ -134,22 +140,27 @@ defmodule FileProcessor do
   defp execute_generators_in_parallel(grouped, timeout, total) do
     all_units = (Map.get(grouped, :csv, []) ++ Map.get(grouped, :json, []) ++ Map.get(grouped, :log, []))
 
-    tasks = Enum.map(all_units, fn unit ->
-      Task.async(fn -> dispatch_to_parser(unit) end)
-    end)
-
-    {results, _} = Enum.reduce(tasks, {[], 0}, fn task, {acc, count} ->
-      res = case Task.yield(task, timeout) || Task.shutdown(task) do
+    all_units
+    |> Task.async_stream(fn unit -> dispatch_to_parser(unit) end,
+        max_concurrency: System.schedulers_online(),
+        timeout: timeout,
+        on_timeout: :kill_task
+       )
+    |> Enum.reduce({[], 0}, fn task_result, {acc, count} ->
+      res = case task_result do
         {:ok, result} -> result
-        nil ->
-          Logger.error("CRITICAL TIMEOUT: Un proceso no respondió dentro de #{timeout}ms")
-          {:error, :timeout, "desconocido", :timeout_reached}
+        {:error, _reason} ->
+          Logger.error("CRITICAL ERROR: A process failed unexpectedly")
+          {:error, :unknown, "unknown", :process_crashed}
+        {:exit, :timeout} ->
+          Logger.error("CRITICAL TIMEOUT: A process exceeded the time limit")
+          {:error, :timeout, "unknown", :timeout_reached}
       end
       new_count = count + 1
       render_progress(new_count, total)
       {acc ++ [res], new_count}
     end)
-    results
+    |> elem(0)
   end
 
   # ==================================================
@@ -181,50 +192,62 @@ defmodule FileProcessor do
     stats = global_stats(analysis)
     timestamp = DateTime.utc_now() |> DateTime.truncate(:second) |> DateTime.to_string()
 
-    report = """
-================================================================================
-                        REPORTE GLOBAL DE PROCESAMIENTO
-================================================================================
-
-Fecha de Generación: #{timestamp}
-Rutas Procesadas: #{Enum.join(paths, ", ")}
-Modo de Ejecución: #{mode}
-Configuración: Tiempo límite #{timeout}ms
-
+    # Dynamic section building - only add content if the list is not empty
+    csv_part = if analysis.csv != [], do: """
 --------------------------------------------------------------------------------
-RESUMEN EJECUTIVO
---------------------------------------------------------------------------------
-Total de Archivos Procesados: #{stats.total}
-  - Archivos CSV: #{stats.csv}
-  - Archivos JSON: #{stats.json}
-  - Archivos LOG: #{stats.log}
-
-Tiempo Total Transcurrido: #{elapsed_time} segundos
-Archivos con Errores: #{stats.errors}
-Tasa de Éxito: #{stats.success_rate}%
-
---------------------------------------------------------------------------------
-MÉTRICAS DE ARCHIVOS CSV
+CSV FILE METRICS
 --------------------------------------------------------------------------------
 #{csv_section(analysis.csv)}
+Totales Consolidados CSV:
+  - Ventas totales: $#{stats.csv_total_sales}
+  - Productos únicos totales: #{stats.csv_total_products}
+""", else: ""
 
+    json_part = if analysis.json != [], do: """
 --------------------------------------------------------------------------------
-MÉTRICAS DE ARCHIVOS JSON
+JSON FILE METRICS
 --------------------------------------------------------------------------------
 #{json_section(analysis.json)}
+""", else: ""
 
+    log_part = if analysis.log != [], do: """
 --------------------------------------------------------------------------------
-MÉTRICAS DE ARCHIVOS LOG
+LOG FILE METRICS
 --------------------------------------------------------------------------------
 #{log_section(analysis.log)}
+""", else: ""
 
+    error_part = if analysis.errors != [], do: """
 --------------------------------------------------------------------------------
-ERRORES Y ADVERTENCIAS
+ERRORS AND WARNINGS
 --------------------------------------------------------------------------------
 #{error_section(analysis.errors)}
+""", else: ""
 
+    report = """
 ================================================================================
-                              FIN DEL REPORTE
+                        GLOBAL PROCESSING REPORT
+================================================================================
+
+Generation Date: #{timestamp}
+Processed Paths: #{Enum.join(paths, ", ")}
+Execution Mode: #{mode}
+Configuration: Timeout limit #{timeout}ms
+
+--------------------------------------------------------------------------------
+EXECUTIVE SUMMARY
+--------------------------------------------------------------------------------
+Total Files Processed: #{stats.total}
+  - CSV Files: #{stats.csv}
+  - JSON Files: #{stats.json}
+  - LOG Files: #{stats.log}
+
+Total Elapsed Time: #{elapsed_time} seconds
+Files with Errors: #{stats.errors}
+Success Rate: #{stats.success_rate}%
+#{csv_part}#{json_part}#{log_part}#{error_part}
+================================================================================
+                              END OF REPORT
 ================================================================================
 """
     File.write!(Path.join(@output_dir, "reporte_global.txt"), report)
@@ -233,18 +256,25 @@ ERRORES Y ADVERTENCIAS
   defp global_stats(a) do
     total = length(a.csv) + length(a.json) + length(a.log) + length(a.errors)
     success = total - length(a.errors)
+
+    {total_sales, products_set} =
+      Enum.reduce(a.csv, {0.0, MapSet.new()}, fn {_path, d}, {sales_acc, set_acc} ->
+        new_set = MapSet.union(set_acc, MapSet.new(d.all_product_names))
+        {sales_acc + d.total_ventas, new_set}
+      end)
+
     %{
       total: total,
       csv: length(a.csv),
       json: length(a.json),
       log: length(a.log),
       success_rate: if(total > 0, do: Float.round(success * 100 / total, 1), else: 0.0),
-      errors: length(a.errors)
+      errors: length(a.errors),
+      csv_total_sales: Float.round(total_sales, 2),
+      csv_total_products: MapSet.size(products_set)
     }
   end
 
-  # Helpers remain in Spanish for user-facing output
-  defp csv_section([]), do: "No se procesaron archivos CSV.\n"
   defp csv_section(files) do
     Enum.map_join(files, "\n", fn {path, d} ->
       """
@@ -258,7 +288,6 @@ ERRORES Y ADVERTENCIAS
     end)
   end
 
-  defp json_section([]), do: "No se procesaron archivos JSON.\n"
   defp json_section(files) do
     Enum.map_join(files, "\n", fn {path, d} ->
       acciones_formateadas =
@@ -280,7 +309,6 @@ ERRORES Y ADVERTENCIAS
     end)
   end
 
-  defp log_section([]), do: "No se procesaron archivos LOG.\n"
   defp log_section(files) do
     Enum.map_join(files, "\n", fn {path, d} ->
       niveles_formateados =
@@ -299,7 +327,6 @@ ERRORES Y ADVERTENCIAS
     end)
   end
 
-  defp error_section([]), do: "No se detectaron errores.\n"
   defp error_section(errors) do
     Enum.map_join(errors, "\n", fn {type, path, reason} ->
       "✗ [#{type}] #{Path.basename(path)}: #{inspect(reason)}"
