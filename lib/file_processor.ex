@@ -12,11 +12,19 @@ defmodule FileProcessor do
   # ==================================================
   # PUBLIC API
   # ==================================================
+
+  # MAIN ENTRY POINT
+  # EXPECTS:
+  #   - paths: List of strings (files or directories)
+  #   - mode: Atom (:sequential or :parallel)
+  #   - timeout: Integer (milliseconds)
+  # RETURNS: {:ok, analysis_map, time} or {:error, reason}
   def run(paths, mode, timeout) do
     File.mkdir_p!(@output_dir)
     Logger.info(">>> Starting Process [Mode: #{mode}] [Timeout: #{timeout}ms]")
 
     # 1. Discovery and Classification
+    # Purpose: Transforms raw strings into validated 'work unit' maps
     work_units =
       paths
       |> discover_files()
@@ -32,6 +40,7 @@ defmodule FileProcessor do
     render_progress(0, total_files)
 
     # 3. Core Execution
+    # Purpose: Executes the parsing logic and captures performance metrics
     {results, elapsed_time} =
       measure_time(fn ->
         case mode do
@@ -46,11 +55,12 @@ defmodule FileProcessor do
     success_count = Enum.count(results, fn {status, _, _, _} -> status == :ok end)
 
     if success_count > 0 do
+      # If at least one file worked, aggregate data and write the .txt file
       analysis = analyze_results(results)
       generate_report(analysis, elapsed_time, mode, paths, timeout)
       Logger.info(">>> Report successfully generated at #{@output_dir}/reporte_global.txt")
 
-      # RETURN: Returning analysis and time so the benchmark can use them
+      # RETURN: Analysis and time for external benchmarking
       {:ok, analysis, elapsed_time}
     else
       Logger.warning(">>> No global report generated: No valid files found.")
@@ -61,6 +71,9 @@ defmodule FileProcessor do
   # ==================================================
   # PROGRESS BAR RENDERER
   # ==================================================
+
+  # EXPECTS: current (int), total (int)
+  # BEHAVIOR: Uses '\r' to overwrite the current line in the terminal without scrolling
   defp render_progress(current, total) do
     percent = if total > 0, do: div(current * 100, total), else: 100
     filled = div(percent, 5)
@@ -73,6 +86,9 @@ defmodule FileProcessor do
   # ==================================================
   # TIME MEASUREMENT
   # ==================================================
+
+  # EXPECTS: Anonymous function (fn -> ... end)
+  # RETURNS: {function_result, float_seconds}
   defp measure_time(fun) do
     start = System.monotonic_time(:nanosecond)
     result = fun.()
@@ -85,6 +101,9 @@ defmodule FileProcessor do
   # ==================================================
   # FILE DISCOVERY & PREPARATION
   # ==================================================
+
+  # EXPECTS: List of paths. If a path is a dir, it lists all children.
+  # RETURNS: A flattened list of file paths.
   defp discover_files(paths) do
     paths
     |> Enum.flat_map(fn path ->
@@ -98,6 +117,8 @@ defmodule FileProcessor do
     end)
   end
 
+  # EXPECTS: List of strings.
+  # RETURNS: List containing only files with allowed extensions.
   defp filter_supported_files(files) do
     Enum.filter(files, fn file ->
       File.regular?(file) and Path.extname(file) in @supported_extensions
@@ -106,6 +127,8 @@ defmodule FileProcessor do
 
   defp validate_files(files), do: Enum.filter(files, &File.exists?/1)
 
+  # EXPECTS: Validated list of file paths.
+  # RETURNS: List of maps %{path: str, type: atom}
   defp build_work_units(files) do
     Enum.map(files, fn file ->
       %{path: file, type: file_type(file)}
@@ -120,11 +143,16 @@ defmodule FileProcessor do
     end
   end
 
+  # EXPECTS: List of work_units
+  # RETURNS: Map grouped by type key, e.g., %{csv: [...], json: [...]}
   defp group_by_type(units), do: Enum.group_by(units, & &1.type)
 
   # ==================================================
   # EXECUTION LOGIC
   # ==================================================
+
+  # BEHAVIOR: Processes all files on the same process using Enum.reduce.
+  # RETURNS: A list of result tuples.
   defp execute_generators_sequentially(grouped, _timeout, total) do
     all_units = (Map.get(grouped, :csv, []) ++ Map.get(grouped, :json, []) ++ Map.get(grouped, :log, []))
 
@@ -137,6 +165,9 @@ defmodule FileProcessor do
     results
   end
 
+  # BEHAVIOR: Uses Task.async_stream to process files in parallel.
+  # max_concurrency is set to the number of CPU cores.
+  # RETURNS: A list of result tuples.
   defp execute_generators_in_parallel(grouped, timeout, total) do
     all_units = (Map.get(grouped, :csv, []) ++ Map.get(grouped, :json, []) ++ Map.get(grouped, :log, []))
 
@@ -166,6 +197,8 @@ defmodule FileProcessor do
   # ==================================================
   # DISPATCHER
   # ==================================================
+
+  # BEHAVIOR: Directs the unit to the specific parser module.
   defp dispatch_to_parser(%{path: path, type: :csv}), do: FileProcessor.CSVParser.parse(path, @output_dir)
   defp dispatch_to_parser(%{path: path, type: :json}), do: FileProcessor.JSONParser.parse(path, @output_dir)
   defp dispatch_to_parser(%{path: path, type: :log}), do: FileProcessor.LOGParser.parse(path, @output_dir)
@@ -173,6 +206,9 @@ defmodule FileProcessor do
   # ==================================================
   # RESULT ANALYSIS
   # ==================================================
+
+  # EXPECTS: List of tuples {:ok, type, path, data} or {:error, ...}
+  # RETURNS: A organized map with categorized results.
   defp analyze_results(results) do
     initial = %{csv: [], json: [], log: [], errors: []}
 
@@ -188,6 +224,8 @@ defmodule FileProcessor do
   # ==================================================
   # REPORT GENERATION & HELPERS
   # ==================================================
+
+  # BEHAVIOR: Constructs a large string using heredocs and writes it to disk.
   defp generate_report(analysis, elapsed_time, mode, paths, timeout) do
     stats = global_stats(analysis)
     timestamp = DateTime.utc_now() |> DateTime.truncate(:second) |> DateTime.to_string()
@@ -253,6 +291,8 @@ Success Rate: #{stats.success_rate}%
     File.write!(Path.join(@output_dir, "reporte_global.txt"), report)
   end
 
+  # BEHAVIOR: Calculates totals by iterating through the analysis map.
+  # USES: MapSet to calculate unique product names across ALL CSV files.
   defp global_stats(a) do
     total = length(a.csv) + length(a.json) + length(a.log) + length(a.errors)
     success = total - length(a.errors)
@@ -274,6 +314,8 @@ Success Rate: #{stats.success_rate}%
       csv_total_products: MapSet.size(products_set)
     }
   end
+
+  # FORMATTERS: These convert data maps into human-readable strings for the report.
 
   defp csv_section(files) do
     Enum.map_join(files, "\n", fn {path, d} ->

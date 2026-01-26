@@ -1,4 +1,5 @@
 defmodule FileProcessor.LOGParser do
+  # Regular Expression to capture structured log data: Date, Time, Level, Component, and Message
   @log_regex ~r/^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2}) \[(DEBUG|INFO|WARN|ERROR|FATAL)\] \[(.+?)\] (.+)$/
 
   # Added for clarity in error reporting
@@ -7,6 +8,10 @@ defmodule FileProcessor.LOGParser do
   # ==================================================
   # ENTRY POINT
   # ==================================================
+
+  # EXPECTS: file_path (string), output_dir (string)
+  # RETURNS: {:ok, :log, path, metrics_map} OR {:error, :log, path, reason_string}
+  # BEHAVIOR: Streams the file to handle large logs and reduces lines into a metric state.
   def parse(file_path, output_dir \\ "output") do
     lines = File.stream!(file_path) |> Enum.to_list()
 
@@ -19,6 +24,7 @@ defmodule FileProcessor.LOGParser do
       errors: []
     }
 
+    # Iterate through each line with its index for precise error logging
     final_state =
       lines
       |> Enum.with_index(1)
@@ -36,7 +42,7 @@ defmodule FileProcessor.LOGParser do
         end
       end)
 
-    # Write per-line error log file
+    # Write per-line error log file if any invalid lines were found
     write_line_errors(file_path, final_state.errors, output_dir)
 
     # NOTE: If entries have errors, return an error tuple
@@ -57,6 +63,10 @@ defmodule FileProcessor.LOGParser do
   # ==================================================
   # LINE PARSING
   # ==================================================
+
+  # EXPECTS: Single line string.
+  # RETURNS: {:ok, data_map} OR {:error, msg}
+  # BEHAVIOR: Uses Regex to validate structure and extract specific log fields.
   defp parse_line(line) do
     case Regex.run(@log_regex, String.trim(line)) do
       [_, _date, _time, level, component, message] ->
@@ -71,6 +81,10 @@ defmodule FileProcessor.LOGParser do
   # ==================================================
   # METRICS UPDATE
   # ==================================================
+
+  # EXPECTS: Current state and data map from parse_line.
+  # BEHAVIOR: Increments counters for levels and components.
+  # Specifically tracks messages for ERROR/FATAL levels.
   defp update_metrics(state, data) do
     state
     |> Map.update!(:total_valid, &(&1 + 1))
@@ -88,9 +102,13 @@ defmodule FileProcessor.LOGParser do
   # ==================================================
   # RESULT NORMALIZATION
   # ==================================================
+
+  # EXPECTS: Accumulated final state.
+  # RETURNS: Flattened map with percentages and top offenders (components/messages).
   defp build_metrics(state) do
     total = state.total_valid
 
+    # Transform levels map into a list of tuples with percentage calculation
     levels =
       Enum.map(state.levels, fn {n, c} ->
         percentage = if total > 0, do: Float.round(c * 100 / total, 1), else: 0.0
@@ -98,9 +116,11 @@ defmodule FileProcessor.LOGParser do
       end)
       |> Enum.sort_by(fn {n, _, _} -> n end)
 
+    # Identify the component with the highest volume of logs
     {top_component, comp_count} =
       Enum.max_by(state.components, fn {_, v} -> v end, fn -> {"N/A", 0} end)
 
+    # Identify the most frequent error message for troubleshooting
     {top_message, message_count} =
       Enum.max_by(state.error_messages, fn {_, v} -> v end, fn -> {"N/A", 0} end)
 
@@ -116,6 +136,8 @@ defmodule FileProcessor.LOGParser do
   # ==================================================
   # ERROR REPORTING
   # ==================================================
+
+  # BEHAVIOR: Standardizes error metadata.
   defp error_report(type) do
     %{
       type: type,
@@ -123,6 +145,7 @@ defmodule FileProcessor.LOGParser do
     }
   end
 
+  # BEHAVIOR: Writes critical file-level errors (like permission issues).
   defp write_fatal_error(file_path, output_dir, error) do
     path = error_path(file_path, output_dir)
     File.mkdir_p!(Path.dirname(path))
@@ -140,6 +163,7 @@ defmodule FileProcessor.LOGParser do
 
   defp write_line_errors(_file_path, [], _output_dir), do: :ok
 
+  # BEHAVIOR: Generates a .txt file listing every line that failed regex validation.
   defp write_line_errors(file_path, errors, output_dir) do
     path = error_path(file_path, output_dir)
     File.mkdir_p!(Path.dirname(path))

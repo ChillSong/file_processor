@@ -24,6 +24,10 @@ defmodule FileProcessor.CSVParser do
   # ==================================================
   # ENTRY POINT
   # ==================================================
+
+  # EXPECTS: file_path (string), output_dir (string)
+  # RETURNS: {:ok, :csv, path, result_map} OR {:error, :csv, path, reason}
+  # BEHAVIOR: Reads file, cleans BOM, splits by lines and validates headers.
   def parse(file_path, output_dir \\ "output") do
     try do
       # Read and remove the invisible BOM that could offset headers
@@ -44,7 +48,7 @@ defmodule FileProcessor.CSVParser do
           {:error, :csv, file_path, :empty_file}
 
         [header | data_rows] ->
-          # Header normalization
+          # Header normalization: trimming, lowercase and quote removal
           header = Enum.map(header, fn h ->
             h |> String.trim() |> String.replace("\"", "") |> String.downcase()
           end)
@@ -68,6 +72,10 @@ defmodule FileProcessor.CSVParser do
   # ==================================================
   # ROW PROCESSING
   # ==================================================
+
+  # EXPECTS: file_path (str), rows (list of lists), output_dir (str)
+  # BEHAVIOR: Iterates through rows using Enum.reduce to accumulate metrics or errors.
+  # RETURNS: {:ok, ...} if clean, or {:error, ...} if line errors are found.
   defp process_rows(file_path, rows, output_dir) do
     initial_state = %{
       total_sales: 0.0,
@@ -81,7 +89,7 @@ defmodule FileProcessor.CSVParser do
 
     final_state =
       rows
-      |> Enum.with_index(2)
+      |> Enum.with_index(2) # Starts at 2 considering the header is line 1
       |> Enum.reduce(initial_state, fn {fields, line_number}, state ->
         case parse_line(fields) do
           {:ok, data} ->
@@ -92,7 +100,7 @@ defmodule FileProcessor.CSVParser do
         end
       end)
 
-    # If line errors are present, return an error tuple for global reporting
+    # Error handling logic
     if final_state.errors != [] do
       write_line_errors(file_path, final_state.errors, output_dir)
       {:error, :csv, file_path, "File contains #{length(final_state.errors)} corrupted lines"}
@@ -111,6 +119,10 @@ defmodule FileProcessor.CSVParser do
   # ==================================================
   # LINE PARSING
   # ==================================================
+
+  # EXPECTS: List of field strings.
+  # BEHAVIOR: Cleans quotes, checks column count, and triggers specific type validations.
+  # RETURNS: {:ok, data_map} or {:error, reason_string}
   defp parse_line(fields) do
     # Remove loose quotes and whitespace from fields
     fields = Enum.map(fields, fn f -> String.trim(f) |> String.replace("\"", "") end)
@@ -121,6 +133,7 @@ defmodule FileProcessor.CSVParser do
     else
       [date, product, category, price, quantity, discount] = fields
 
+      # Pipeline of validations using 'with' to stop at the first error
       with {:ok, date} <- validate_date(date),
            {:ok, price} <- validate_float(price, "price"),
            {:ok, quantity} <- validate_integer(quantity, "quantity"),
@@ -143,6 +156,10 @@ defmodule FileProcessor.CSVParser do
   # ==================================================
   # VALIDATIONS
   # ==================================================
+
+  # INTERNAL VALIDATORS
+  # Each takes a string and returns {:ok, typed_value} or {:error, msg}
+
   defp validate_date(value) do
     case Date.from_iso8601(value) do
       {:ok, date} -> {:ok, date}
@@ -182,6 +199,10 @@ defmodule FileProcessor.CSVParser do
   # ==================================================
   # METRICS
   # ==================================================
+
+  # EXPECTS: state map, data map from parse_line.
+  # BEHAVIOR: Updates sales, product counts, and category totals.
+  # RETURNS: Updated state map.
   defp update_metrics(state, data) do
     sale_amount = data.price * data.quantity * (1 - data.discount / 100)
 
@@ -201,6 +222,10 @@ defmodule FileProcessor.CSVParser do
   # ==================================================
   # RESULT NORMALIZATION
   # ==================================================
+
+  # EXPECTS: The final state map from process_rows.
+  # BEHAVIOR: Computes averages, identifies max values, and formats dates.
+  # RETURNS: A structured map ready for the report.
   defp build_result(state) do
     {best_selling_product, product_units} =
       Enum.max_by(state.products, fn {_k, v} -> v end, fn -> {"N/A", 0} end)
@@ -237,6 +262,9 @@ defmodule FileProcessor.CSVParser do
   # ==================================================
   # ERROR REPORTS
   # ==================================================
+
+  # BEHAVIOR: Helper functions to write error logs to the 'output/errors/csv' folder.
+
   defp error_path(file_path, output_dir) do
     Path.join([output_dir, "errors", "csv", Path.basename(file_path) <> ".errors.txt"])
   end

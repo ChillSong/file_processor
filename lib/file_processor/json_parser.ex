@@ -1,11 +1,15 @@
 defmodule FileProcessor.JSONParser do
   @moduledoc """
-  Módulo encargado de procesar archivos JSON de usuarios y sesiones.
+  Module responsible for processing user and session JSON files.
   """
 
   # ==================================================
   # ENTRY POINT
   # ==================================================
+
+  # EXPECTS: path (string), output_dir (string)
+  # RETURNS: {:ok, :json, path, metrics_map} OR {:error, :json, path, reason_string}
+  # BEHAVIOR: Coordinates reading, decoding, and metric extraction using a 'with' pipeline.
   def parse(path, output_dir \\ "output") do
     with {:ok, content} <- File.read(path),
          {:ok, data} <- decode_json(content),
@@ -26,11 +30,14 @@ defmodule FileProcessor.JSONParser do
   # ==================================================
   # DECODING
   # ==================================================
+
+  # EXPECTS: content (binary/string)
+  # RETURNS: {:ok, decoded_data} OR {:error, formatted_error_message}
+  # BEHAVIOR: Uses Jason library to parse JSON and catches decoding errors to pinpoint failure positions.
   defp decode_json(content) do
     case Jason.decode(content) do
       {:ok, data} -> {:ok, data}
       {:error, %Jason.DecodeError{} = error} ->
-        # Llamamos con dos argumentos
         {:error, error_report(:invalid_json, %{position: error.position})}
     end
   end
@@ -38,13 +45,19 @@ defmodule FileProcessor.JSONParser do
   # ==================================================
   # DATA PROCESSING
   # ==================================================
+
+  # EXPECTS: A map containing "usuarios" and "sesiones" keys as lists.
+  # RETURNS: {:ok, metrics_map}
+  # BEHAVIOR: Performs statistical analysis on user activity and session lengths.
   defp process_data(%{"usuarios" => usuarios, "sesiones" => sesiones})
        when is_list(usuarios) and is_list(sesiones) do
     total_usuarios = length(usuarios)
 
+    # Calculate active user count
     usuarios_activos =
       Enum.count(usuarios, fn u -> u["activo"] == true end)
 
+    # Filter out corrupted or negative duration sessions
     sesiones_validas =
       Enum.filter(sesiones, fn s ->
         is_integer(s["duracion_segundos"]) and s["duracion_segundos"] > 0
@@ -52,6 +65,7 @@ defmodule FileProcessor.JSONParser do
 
     total_sesiones = length(sesiones_validas)
 
+    # Calculate average duration (integer division)
     duracion_promedio =
       if total_sesiones > 0 do
         sesiones_validas
@@ -67,6 +81,7 @@ defmodule FileProcessor.JSONParser do
       |> Enum.map(& &1["paginas_visitadas"])
       |> Enum.sum()
 
+    # Identify top 3 most frequent actions using frequencies and reverse sorting
     top_acciones =
       sesiones_validas
       |> Enum.flat_map(& &1["acciones"])
@@ -86,6 +101,7 @@ defmodule FileProcessor.JSONParser do
      }}
   end
 
+  # Fallback for JSON files that don't match the expected schema
   defp process_data(_) do
     {:error, error_report(:invalid_structure)}
   end
@@ -94,8 +110,9 @@ defmodule FileProcessor.JSONParser do
   # ERROR REPORTING
   # ==================================================
 
-  # Definimos una sola función error_report/2 con un valor por defecto para el segundo argumento.
-  # Esto unifica todas las llamadas y elimina la advertencia.
+  # BEHAVIOR: Unified error message generator using multi-clause patterns.
+  # EXPECTS: type (atom), extra (map for context)
+  # RETURNS: string
   defp error_report(type, extra \\ %{})
 
   defp error_report(:invalid_json, %{position: pos}) do
@@ -114,6 +131,7 @@ defmodule FileProcessor.JSONParser do
     "Error desconocido: #{type}"
   end
 
+  # BEHAVIOR: Writes a detailed .txt error log to the output folder.
   defp write_error(file_path, output_dir, error_message) do
     path = error_path(file_path, output_dir)
     File.mkdir_p!(Path.dirname(path))
@@ -134,6 +152,8 @@ defmodule FileProcessor.JSONParser do
   # ==================================================
   # UTILITIES
   # ==================================================
+
+  # BEHAVIOR: Calculates percentage safely avoiding division by zero.
   defp porcentaje(total, activos) do
     if total > 0, do: Float.round(activos / total * 100, 1), else: 0.0
   end
